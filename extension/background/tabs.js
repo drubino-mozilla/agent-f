@@ -141,23 +141,46 @@ async function containerId(name) {
   return ids[0].cookieStoreId;
 }
 
-async function createTab({ url, windowId, group, container, background = true, openerTabId }, effects) {
-  const targetWindow = windowId ?? (await lastFocusedWindow())?.id;
-  const props = { url: url || "about:blank", active: !background };
-  if (targetWindow !== undefined && targetWindow !== null) {
-    props.windowId = targetWindow;
+// Firefox brings every new window to the front, so a background one opens minimized instead.
+async function createTabInNewWindow({ url, cookieStoreId, background }, effects) {
+  const props = { url };
+  if (cookieStoreId) {
+    props.cookieStoreId = cookieStoreId;
   }
+  if (background) {
+    props.state = "minimized";
+  }
+  let win;
+  try {
+    win = await browser.windows.create(props);
+  } catch (e) {
+    throw new CommandError("open_failed", `Firefox wouldn't open a window for ${url}: ${e.message}`);
+  }
+  effects.push(
+    `There was no browser window to open it in (Taskbar Tabs windows don't count), so it opened in a new${background ? " minimized" : ""} window ${win.id}.`
+  );
+  return win.tabs[0];
+}
+
+async function createTab({ url, windowId, group, container, background = true, openerTabId }, effects) {
+  const targetWindow = windowId ?? (await windowForNewTab());
+  const props = { url: url || "about:blank", active: !background };
   if (container) {
     props.cookieStoreId = await containerId(container);
   }
-  if (openerTabId !== undefined) {
-    props.openerTabId = openerTabId;
-  }
   let tab;
-  try {
-    tab = await browser.tabs.create(props);
-  } catch (e) {
-    throw new CommandError("open_failed", `Firefox wouldn't open ${props.url}: ${e.message}`);
+  if (targetWindow === null) {
+    tab = await createTabInNewWindow({ url: props.url, cookieStoreId: props.cookieStoreId, background }, effects);
+  } else {
+    props.windowId = targetWindow;
+    if (openerTabId !== undefined) {
+      props.openerTabId = openerTabId;
+    }
+    try {
+      tab = await browser.tabs.create(props);
+    } catch (e) {
+      throw new CommandError("open_failed", `Firefox wouldn't open ${props.url}: ${e.message}`);
+    }
   }
   touchTab(tab.id);
   try {

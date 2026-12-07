@@ -64,6 +64,62 @@ async function lastFocusedWindow() {
   }
 }
 
+// Window ids, most recently focused first.
+const windowFocusOrder = [];
+
+function forgetWindowFocus(windowId) {
+  const i = windowFocusOrder.indexOf(windowId);
+  if (i !== -1) {
+    windowFocusOrder.splice(i, 1);
+  }
+}
+
+browser.windows.onFocusChanged.addListener(windowId => {
+  if (windowId !== browser.windows.WINDOW_ID_NONE) {
+    forgetWindowFocus(windowId);
+    windowFocusOrder.unshift(windowId);
+  }
+});
+browser.windows.onRemoved.addListener(forgetWindowFocus);
+
+const TASKBAR_TABS_ID = "taskbar-tabs@mozilla.com";
+
+// Windows that Taskbar Tabs gave to a single site. It moves other sites' tabs out of them, and brings the
+// window it moves them to to the front, so agent tabs shouldn't open there.
+async function taskbarWindowIds() {
+  try {
+    const ids = await browser.runtime.sendMessage(TASKBAR_TABS_ID, { type: "getTaskbarWindows" });
+    return new Set(Array.isArray(ids) ? ids : []);
+  } catch (e) {
+    return new Set();
+  }
+}
+
+// The window for a new agent tab: the last-focused normal window that isn't a Taskbar Tabs window, or null
+// if there's none.
+async function windowForNewTab() {
+  const [windows, taskbar, last] = await Promise.all([
+    browser.windows.getAll({ windowTypes: ["normal"] }),
+    taskbarWindowIds(),
+    lastFocusedWindow(),
+  ]);
+  if (last && !taskbar.has(last.id)) {
+    return last.id;
+  }
+  const usable = windows.filter(w => !taskbar.has(w.id));
+  if (!usable.length) {
+    return null;
+  }
+  const sameKind = usable.filter(w => w.incognito === Boolean(last && last.incognito));
+  const pool = sameKind.length ? sameKind : usable;
+  const rank = w => {
+    const i = windowFocusOrder.indexOf(w.id);
+    return i === -1 ? Infinity : i;
+  };
+  pool.sort((a, b) => rank(a) - rank(b));
+  return pool[0].id;
+}
+
 async function getTab(tabId) {
   try {
     return await browser.tabs.get(tabId);

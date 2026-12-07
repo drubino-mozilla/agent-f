@@ -43,7 +43,7 @@ Agent F is for an agent that works beside you in the Firefox you already use, in
 | MCP transport | Streamable HTTP on localhost, one always-on broker shared by all chats |
 | Confirmation prompts | None built in; Cursor's tool approval is the gate |
 | Tab ownership | None; change detection replaces it (section 6) |
-| Where agent tabs open | Background tabs in the last-focused window, in an "Agent F" tab group |
+| Where agent tabs open | Background tabs in the last-focused normal window that isn't a Taskbar Tabs window, in an "Agent F" tab group. With no such window, a new minimized window |
 | Audience | Built to be shareable: no machine-specific assumptions, a proper installer, an open licence |
 | Licence | MPL-2.0 |
 | Add-on ID | `agent-f@drubino-mozilla.github.io` |
@@ -215,7 +215,7 @@ Common arguments:
 | `label_browser` | `browser`, `label` | Renames a browser; stored in the extension |
 | `list_tabs` | `browser`, `window`, `query` (title or URL substring) | Grouped by window. Shows the focused window, each window's active tab, tab group, container, pinned, discarded, private (only if allowed), and this session's current tab |
 | `list_containers` | `browser` | Each container's name, colour, icon and number of open tabs. The names are what `open_tab` takes |
-| `open_tab` | `url`, `browser`, `window` (default: last-focused), `group` (default "Agent F"; null for none), `container` (name), `background` (default true) | Becomes the current tab. Sets `autoDiscardable` to false |
+| `open_tab` | `url`, `browser`, `window` (default: last-focused, skipping Taskbar Tabs windows), `group` (default "Agent F"; null for none), `container` (name), `background` (default true) | Becomes the current tab. Sets `autoDiscardable` to false. If every window is a Taskbar Tabs window, or there are none, it opens a new window, minimized when `background` is true, because Firefox brings every new window to the front |
 | `close_tab` | `tab` or `tabs` | Any tab. The server instructions ask the agent to check with you before closing tabs it didn't open |
 | `open_window` | `url`, `browser`, `private` | Takes focus; Firefox offers no way to avoid that |
 | `close_window` | `window` | |
@@ -634,6 +634,7 @@ Each milestone ends with its acceptance tests passing on Windows.
     - Slack wraps its app in a `display: contents` element, and `checkVisibility()` is false for those.
     - Google Docs puts its whole top bar inside a `role=heading` element, so headings are no longer treated as leaves.
     - Taskbar Tabs moves some sites into their own window as they open, so `open_tab` and `navigate` follow the page to its new tab.
+    - Taskbar Tabs also moves any other site's tab out of a site window, and before version 1.6 it brought the window it moved the tab to to the front. So an agent tab opened while the user was last in a site window stole focus. Since 2026-12-07, `open_tab` asks Taskbar Tabs (`runtime.sendMessage` to `taskbar-tabs@mozilla.com`, `{type: "getTaskbarWindows"}`, version 1.6 and later) which windows are site windows and opens in the most recently focused window that isn't one. Without Taskbar Tabs the message fails and every normal window counts.
   - Typing inside a Google Docs document works, but only key by key. Docs reads keystrokes from a hidden editable element (in a 1-pixel, transparent iframe placed far off the page) and ignores text simply inserted into it. `type` recognises hidden inputs like that, switches to key-by-key typing by itself, and says so. `find` now searches every frame, as snapshots do, because that element is in an iframe.
 - Q3. Minimized windows. Do `captureTab`, content scripts and page timers behave in a minimized window? Test in M3. If not, document "don't minimize; put the window behind others". Resolved 2026-09-29: yes.
   - The page reports `hidden`, timers slow to about one tick per second, and animation frames stop, exactly like a background tab.
