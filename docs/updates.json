@@ -71,6 +71,16 @@
               "strict_min_version": "140.0"
             }
           }
+        },
+        {
+          "version": "0.5.4",
+          "update_link": "https://github.com/drubino-mozilla/agent-f/releases/download/v0.5.4/agent-f-0.5.4.xpi",
+          "update_hash": "sha256:065db630ca892011822042627e37198ccc8e3de11d7922b0cba243b277f687e8",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "140.0"
+            }
+          }
         }
       ]
     }
