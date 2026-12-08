@@ -40,22 +40,29 @@ def register(mcp: FastMCP, kit: Toolkit, audit: Audit | None = None) -> None:
 
     @tool()
     async def list_browsers(ctx: Context, since: str | None = None) -> str:
-        """List the Firefox profiles connected to Agent F, with their labels and versions.
+        """List the Firefox profiles connected to Agent F, with their labels and versions, and the ones that
+        aren't running but that Agent F can start.
 
         Args:
             since: The since token from the end of your previous Agent F result.
         """
         session = kit.session_for(ctx, since)
         conns = hub.connected()
-        if not conns:
-            return kit.finish(session, "No browsers connected. Start Firefox with the Agent F add-on enabled.")
-        lines = [f"{_plural(len(conns), 'browser')} connected:"]
+        lines = [f"{_plural(len(conns), 'browser')} connected:" if conns else "No browsers connected."]
         for conn in conns:
             started = datetime.fromtimestamp(conn.connected_at).strftime("%H:%M")
             flags = " [paused]" if conn.info.get("paused") else ""
             if conn.profile_id == session.browser:
                 flags += " [your current browser]"
             lines.append(f"- {conn.label}: {conn.browser_name}, connected since {started}{flags}")
+        asleep = [(pid, e) for pid, e in (hub.launcher.known() if hub.launcher else []) if pid not in hub.browsers]
+        if asleep:
+            lines.append("Not running; Agent F starts one when a call names it, or when nothing is connected "
+                         "(then the one that connected last):")
+            for _, entry in asleep:
+                lines.append(f"- {entry.get('label')}: {entry['path']}, last connected {entry.get('seen', '?')}")
+        elif not conns:
+            lines.append("Start Firefox with the Agent F add-on enabled; after that, Agent F can start it again itself.")
         return kit.finish(session, "\n".join(lines))
 
     @tool()
@@ -71,13 +78,14 @@ def register(mcp: FastMCP, kit: Toolkit, audit: Audit | None = None) -> None:
         try:
             if not LABEL_RE.match(label):
                 raise AgentFError("bad_label", "Labels use letters, digits, '.', '-' or '_', up to 40 characters.")
-            conn = kit.resolve_browser(session, browser)
+            conn = await kit.resolve_browser(session, browser)
             other = hub.find(label)
             if other is not None and other is not conn:
                 raise AgentFError("label_taken", f"Another connected browser is already labelled {label!r}.")
             old = conn.label
             await conn.request("set_label", {"label": label}, call=session.id)
             conn.label = label
+            hub.remember(conn)
         except (AgentFError, BrowserError) as err:
             raise kit.fail(session, err)
         return kit.finish(session, f"Renamed browser {old} to {label}.", header=envelope.browser_header(label))
@@ -92,7 +100,7 @@ def register(mcp: FastMCP, kit: Toolkit, audit: Audit | None = None) -> None:
         """
         session = kit.session_for(ctx, since)
         try:
-            conn = kit.resolve_browser(session, browser)
+            conn = await kit.resolve_browser(session, browser)
             await conn.request("reload_extension", {}, call=session.id)
         except (AgentFError, BrowserError) as err:
             raise kit.fail(session, err)
@@ -114,7 +122,7 @@ def register(mcp: FastMCP, kit: Toolkit, audit: Audit | None = None) -> None:
         """
         session = kit.session_for(ctx, since)
         try:
-            conn = kit.resolve_browser(session, browser)
+            conn = await kit.resolve_browser(session, browser)
             result = await conn.request("list_tabs", {"window": window, "query": query}, call=session.id)
         except (AgentFError, BrowserError) as err:
             raise kit.fail(session, err)

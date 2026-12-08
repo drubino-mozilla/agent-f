@@ -49,10 +49,12 @@ async def read_frame(reader: asyncio.StreamReader) -> dict:
 
 
 class BrowserConnection:
-    def __init__(self, hub: "Hub", reader, writer, hello: dict):
+    def __init__(self, hub: "Hub", reader, writer, hello: dict, firefox: dict | None = None):
         self.hub = hub
         self.reader = reader
         self.writer = writer
+        # The executable and profile options of the Firefox behind this connection, from the helper.
+        self.firefox = firefox
         self.profile_id: str = hello.get("profileId") or secrets.token_hex(8)
         self.label: str = hello.get("label") or f"browser-{self.profile_id[:4]}"
         self.info: dict = hello
@@ -189,8 +191,10 @@ class BrowserConnection:
 class Hub:
     """Shared broker state: connected browsers, the event log and agent sessions."""
 
-    def __init__(self, token: str):
+    def __init__(self, token: str, launcher=None):
         self.token = token
+        # Starts browsers that aren't running; None turns that off.
+        self.launcher = launcher
         # Identifies this broker run inside since tokens, so tokens from before a restart are recognised.
         self.instance = secrets.token_hex(2)
         self.events = EventLog()
@@ -226,10 +230,16 @@ class Hub:
         conn.label = self.unique_label(conn.label, conn)
         self.events.add(browser=conn.profile_id, label=conn.label, kind="browser_connected")
         log.info("browser connected: %s (%s)", conn.label, conn.browser_name)
+        self.remember(conn)
+
+    def remember(self, conn: BrowserConnection) -> None:
+        if self.launcher is not None:
+            self.launcher.record(conn.profile_id, conn.label, conn.firefox)
 
     def _unregister(self, conn: BrowserConnection) -> None:
         conn.fail_pending()
         if self.browsers.get(conn.profile_id) is conn:
+            self.remember(conn)
             del self.browsers[conn.profile_id]
             self.events.add(browser=conn.profile_id, label=conn.label, kind="browser_disconnected")
             log.info("browser disconnected: %s", conn.label)
@@ -256,7 +266,8 @@ class Hub:
             if hello.get("type") != "hello":
                 log.warning("rejected helper connection: expected hello, got %s", hello.get("type"))
                 return
-            conn = BrowserConnection(self, reader, writer, hello)
+            firefox = auth.get("firefox") if isinstance(auth.get("firefox"), dict) else None
+            conn = BrowserConnection(self, reader, writer, hello, firefox)
             self._register(conn)
             while True:
                 conn.handle(await read_frame(reader))

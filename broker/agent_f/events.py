@@ -163,6 +163,9 @@ def _describe(ev: Event, touched: set[tuple[str, int]], urls: dict[tuple[str, in
     if ev.kind == "browser_connected":
         return ("browser", b), f"Browser {ev.label} connected."
 
+    if ev.kind == "browser_launched":
+        return ("browser", b, "launched"), f"Agent F started browser {ev.label}, because a call needed it."
+
     if ev.kind == "browser_disconnected":
         return ("browser", b), f"Browser {ev.label} disconnected."
 

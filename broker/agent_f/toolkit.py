@@ -11,6 +11,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from . import envelope
 from .bridge import BrowserConnection, BrowserError, Hub
 from .events import render_changes
+from .launcher import LaunchError
 from .refs import looks_like_ref
 from .sessions import Session
 from .webdriver import UNREACHABLE_HINT, WebDriverError
@@ -134,14 +135,17 @@ class Toolkit:
     def connected_labels(self) -> str:
         return ", ".join(c.label for c in self.hub.connected()) or "none"
 
-    def resolve_browser(self, session: Call, label: str | None) -> BrowserConnection:
+    async def resolve_browser(self, session: Call, label: str | None) -> BrowserConnection:
         conns = self.hub.connected()
-        if not conns:
-            raise AgentFError("no_browser", "No Firefox is connected. Check that Firefox is running and the Agent F add-on is enabled.")
         if label:
-            conn = self.hub.find(label)
+            conn = self.hub.find(label) or await self._start_browser(label)
             if conn is None:
                 raise AgentFError("no_such_browser", f"No connected browser is labelled {label!r}. Connected: {self.connected_labels()}.")
+        elif not conns:
+            conn = await self._start_browser(None)
+            if conn is None:
+                raise AgentFError("no_browser", "No Firefox is connected, and none has connected before, so Agent F "
+                                                "doesn't know which one to start. Start Firefox with the Agent F add-on enabled.")
         elif session.browser in self.hub.browsers:
             conn = self.hub.browsers[session.browser]
         elif len(conns) == 1:
@@ -150,6 +154,17 @@ class Toolkit:
             raise AgentFError("browser_ambiguous", f"Several browsers are connected: {self.connected_labels()}. Pass browser.")
         session.browser = conn.profile_id
         return conn
+
+    async def _start_browser(self, label: str | None) -> BrowserConnection | None:
+        """Start the browser with this label, or the one that connected last, if Agent F knows how."""
+        launcher = self.hub.launcher
+        found = launcher.find(label) if launcher is not None else None
+        if found is None:
+            return None
+        try:
+            return await launcher.start(self.hub, *found)
+        except LaunchError as err:
+            raise AgentFError(err.code, err.message)
 
     async def resolve_target(self, session: Call, browser: str | None, tab: int | None,
                              ref: str | None = None, default_to_user_tab: bool = True) -> Target:
@@ -164,7 +179,7 @@ class Toolkit:
                 raise AgentFError("ref_tab_mismatch", f"Ref {ref} belongs to tab {record.tab}, not tab {tab}.")
             session.browser = conn.profile_id
             return Target(conn, record.tab, record.frame, record.doc, record.node)
-        conn = self.resolve_browser(session, browser)
+        conn = await self.resolve_browser(session, browser)
         if tab is not None:
             return Target(conn, tab)
         current = session.tab_in(conn.profile_id)
@@ -261,7 +276,7 @@ class Toolkit:
         session = self.session_for(ctx, since)
         header = None
         try:
-            conn = self.resolve_browser(session, browser)
+            conn = await self.resolve_browser(session, browser)
             header = envelope.browser_header(conn.label)
             result = await conn.request(command, params, call=session.id, timeout=timeout)
             result = result or {}

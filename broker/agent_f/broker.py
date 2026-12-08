@@ -12,6 +12,7 @@ from . import __version__
 from .audit import Audit
 from .bridge import Hub
 from .config import data_dir, load_config, load_token, token_path
+from .launcher import Launcher
 from .server import Guard, build_server
 
 log = logging.getLogger("agent_f")
@@ -35,7 +36,7 @@ def _pid_file():
 
 
 async def run(host: str, mcp_port: int, bridge_port: int, token: str) -> None:
-    hub = Hub(token)
+    hub = Hub(token, Launcher(data_dir() / "browsers.json"))
     try:
         bound = await hub.start_bridge(host, bridge_port)
     except OSError as err:

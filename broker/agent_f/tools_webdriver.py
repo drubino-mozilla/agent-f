@@ -168,7 +168,7 @@ async def screenshot_fallback(wd: webdriver.Session, context: str, full: dict) -
 def register(tool, kit: Toolkit) -> None:
 
     async def browser_session(session: Call, browser: str | None) -> tuple[webdriver.Session, str]:
-        conn = kit.resolve_browser(session, browser)
+        conn = await kit.resolve_browser(session, browser)
         identity = None
         if len(webdriver.find_endpoints()) > 1:
             try:

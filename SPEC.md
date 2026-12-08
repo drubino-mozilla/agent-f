@@ -42,6 +42,7 @@ Agent F is for an agent that works beside you in the Firefox you already use, in
 | Firefox link | Native messaging, so no port is opened inside Firefox |
 | MCP transport | Streamable HTTP on localhost, one always-on broker shared by all chats |
 | Confirmation prompts | None built in; Cursor's tool approval is the gate |
+| A browser that isn't running | The broker starts it and waits for it to connect (2026-12-08): the one a call names, or with no name and nothing connected, the one that connected last. This brings a Firefox window to the front, an accepted exception to goal 6, because the alternative is a call that fails until the user opens Firefox |
 | Tab ownership | None; change detection replaces it (section 6) |
 | Where agent tabs open | Background tabs in the last-focused normal window that isn't a Taskbar Tabs window, in an "Agent F" tab group. With no such window, a new minimized window |
 | Audience | Built to be shareable: no machine-specific assumptions, a proper installer, an open licence |
@@ -72,6 +73,7 @@ The broker lives in `broker/`, as the Python package `agent_f`.
 - It serves MCP over streamable HTTP at `http://127.0.0.1:47470/mcp`. The port is configurable.
 - It accepts helper connections on a second localhost port, 47471 by default, using length-prefixed JSON.
 - The browser registry records connected profiles, their labels and capabilities.
+- It remembers how to start each browser that has connected, in `browsers.json` in the data folder (`launcher.py`): per profile id, its label, the Firefox executable and the command-line options that choose its profile (`-P`, `-profile`, `-no-remote`), plus which browser connected last. The helper supplies the executable and options. When a call needs a browser that isn't connected (`Toolkit.resolve_browser`), the broker starts it and waits up to 90 seconds for it to connect; the result's changes say "Agent F started browser ...". A call that names a browser starts that one; one with no browser, while nothing is connected, starts the one that connected last. Concurrent calls share one start. If a process is already running from that executable, it doesn't start another, which would only open a new window in the running Firefox: it waits 15 seconds in case Firefox is still starting, then fails with `browser_not_connected`. On macOS it starts the app bundle with `open -a`.
 - Agent sessions are keyed by MCP session ID. Each holds the session's current browser and tab, its event cursor, and the element refs it has been given. Cursor shares one MCP session across all its chats (Q1), so these are only defaults; each chat keeps its own place in the event log through the since token (section 6.4).
 - The event log is a ring buffer of browser events per browser, each tagged with its cause (section 6.3).
 - A per-tab command queue runs commands on the same tab in order, and commands on different tabs concurrently.
@@ -84,6 +86,7 @@ The helper lives in `host/`.
 - It is a native-messaging host. Firefox starts one per profile when the extension calls `runtime.connectNative("agent_f")`.
 - On Windows it is registered under `HKCU\Software\Mozilla\NativeMessagingHosts\agent_f`, pointing to a manifest whose `path` is a `.bat` launcher. Firefox's Windows subprocess code runs `.bat` hosts through `COMSPEC`.
 - It relays messages unchanged in both directions, between Firefox (stdio with a 32-bit length prefix) and the broker (TCP). If the broker isn't reachable it tries to start it, then retries with backoff.
+- Before connecting, it walks up its parent processes, past Python, the shell and the `.bat` launcher, to the Firefox that started it. It sends that Firefox's executable and profile options in its auth message (`"firefox": {"path": ..., "args": [...]}`), so the broker can start it again. On Windows it reads them with the Toolhelp snapshot, `QueryFullProcessImageNameW` and `NtQueryInformationProcess` (the command line), on Linux from `/proc`, and on macOS from `ps`, which loses the boundaries of arguments that contain spaces, so it rejoins option values. Other arguments, such as the URL a link opened Firefox with, are dropped. A broker from before this ignores the extra field.
 - Firefox accepts at most 1 MB per message into the browser (`webextensions.native-messaging.max-input-message-bytes`), and effectively unlimited out of it. Large payloads going into the browser, such as file uploads, are sent in chunks.
 
 ### 4.3 Extension
@@ -211,7 +214,7 @@ Common arguments:
 
 | Tool | Arguments | Notes |
 |---|---|---|
-| `list_browsers` | none | Label, Firefox name and version, paused or not, connected since |
+| `list_browsers` | none | Label, Firefox name and version, paused or not, connected since. Then the browsers that aren't running but that Agent F can start, with their executable and when they last connected |
 | `label_browser` | `browser`, `label` | Renames a browser; stored in the extension |
 | `list_tabs` | `browser`, `window`, `query` (title or URL substring) | Grouped by window. Shows the focused window, each window's active tab, tab group, container, pinned, discarded, private (only if allowed), and this session's current tab |
 | `list_containers` | `browser` | Each container's name, colour, icon and number of open tabs. The names are what `open_tab` takes |
@@ -486,10 +489,11 @@ agent-f/
       envelope.py      result header, changes, effects, page-content markers
       server.py        tool definitions and the HTTP guard (split into tools/ as it grows)
       bridge.py        helper connections, request routing, the hub
+      launcher.py      remembers how to start each browser, and starts one a call needs
       selftest.py      calls a tool through the running broker
     tests/
   host/
-    agent_f_host.py    stdlib-only native-messaging relay; the installer writes its .bat launcher
+    agent_f_host.py    stdlib-only native-messaging relay, which also reports the Firefox that started it; the installer writes its .bat launcher
   extension/
     manifest.json
     background/        native port, command router, events, tab groups, capture, screenshots

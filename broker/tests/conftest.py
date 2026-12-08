@@ -25,9 +25,9 @@ def free_port() -> int:
 
 
 @asynccontextmanager
-async def running_broker(audit=None):
+async def running_broker(audit=None, launcher=None):
     mcp_port = free_port()
-    hub = Hub(TOKEN)
+    hub = Hub(TOKEN, launcher)
     bridge_port = await hub.start_bridge("127.0.0.1", 0)
     app = Guard(build_server(hub, audit).streamable_http_app(), TOKEN, mcp_port)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=mcp_port, log_config=None, lifespan="on"))
@@ -61,12 +61,13 @@ class FakeExtension:
     """Speaks the helper protocol the way the real extension and helper do together."""
 
     def __init__(self, bridge_port: int, label: str, profile_id: str, windows: list[dict], token: str = TOKEN,
-                 handlers: dict | None = None):
+                 handlers: dict | None = None, firefox: dict | None = None):
         self.bridge_port = bridge_port
         self.label = label
         self.profile_id = profile_id
         self.windows = windows
         self.token = token
+        self.firefox = firefox
         self.handlers = handlers or {}
         self.requests: list[dict] = []
         self._task = None
@@ -76,7 +77,10 @@ class FakeExtension:
 
     async def connect(self):
         self.reader, self.writer = await asyncio.open_connection("127.0.0.1", self.bridge_port)
-        self.writer.write(frame({"type": "auth", "token": self.token}))
+        auth = {"type": "auth", "token": self.token}
+        if self.firefox:
+            auth["firefox"] = self.firefox
+        self.writer.write(frame(auth))
         self.writer.write(frame({"type": "hello", "protocol": 1, "profileId": self.profile_id,
                                  "label": self.label, "browser": "Firefox 159.0a1"}))
         await self.writer.drain()
