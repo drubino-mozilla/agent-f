@@ -13,7 +13,7 @@ from .events import quote, short_url
 from . import tools_extra, tools_webdriver
 from .audit import Audit, audited
 from .toolkit import AgentFError, Toolkit, split_root
-from .tools_webdriver import eval_fallback, read_fallback, screenshot_fallback, unreachable_fallback
+from .tools_webdriver import eval_fallback, js_length, read_fallback, screenshot_fallback, unreachable_fallback
 from .tools_webdriver import trusted as trusted_input
 
 LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
@@ -356,7 +356,7 @@ def register(mcp: FastMCP, kit: Toolkit, audit: Audit | None = None) -> None:
                 lines.append(f"Byline: {result['byline']}")
             lines.append("Main article content:" if result.get("source") == "article" else "Page content:")
             body = "\n".join(lines) + "\n" + envelope.page_content(result.get("text") or "(no text)")
-            total, shown = result.get("total", 0), len(result.get("text") or "")
+            total, shown = result.get("total", 0), js_length(result.get("text") or "")
             if total > shown:
                 body += f"\n(Showing {shown} of {total} characters; pass a larger max_chars for more.)"
             return body
@@ -651,8 +651,8 @@ def register(mcp: FastMCP, kit: Toolkit, audit: Audit | None = None) -> None:
     # Scripts.
 
     @tool()
-    async def eval_page(ctx: Context, code: str, frame: int = 0, timeout: float = 10, tab: int | None = None,
-                        browser: str | None = None, since: str | None = None) -> str:
+    async def eval_page(ctx: Context, code: str, frame: int = 0, timeout: float = 10, max_chars: int = 20000,
+                        tab: int | None = None, browser: str | None = None, since: str | None = None) -> str:
         """Run JavaScript in the page, even on pages with strict security policies. Returns the result as JSON.
 
         The code runs in the extension's view of the page: document and the DOM work as usual, and `page` is the
@@ -664,18 +664,21 @@ def register(mcp: FastMCP, kit: Toolkit, audit: Audit | None = None) -> None:
             code: An expression, or statements.
             frame: Frame id, for code in an iframe. Defaults to the top frame.
             timeout: Seconds to wait for the result.
+            max_chars: Maximum characters of the JSON result to return.
             tab: Tab id. Defaults to your current tab.
             browser: Browser label. Needed only when several browsers are connected.
             since: The since token from the end of your previous Agent F result.
         """
         def render(r):
             value, total = r.get("value", ""), r.get("total", 0)
+            shown = js_length(value)
             body = "Returned:\n" + envelope.page_content(value)
-            if total > len(value):
-                body += f"\n(Showing {len(value)} of {total} characters.)"
+            if total > shown:
+                body += f"\n(Showing {shown} of {total} characters; pass a larger max_chars for more.)"
             return body
         return await kit.run(ctx, since, browser=browser, tab=tab, command="eval_page", render=render,
-                             timeout=timeout + 10, params={"code": code, "frame": frame, "timeout": timeout},
+                             timeout=timeout + 10,
+                             params={"code": code, "frame": frame, "timeout": timeout, "max_chars": max_chars},
                              perform=unreachable_fallback(kit, "eval_page", eval_fallback))
 
 

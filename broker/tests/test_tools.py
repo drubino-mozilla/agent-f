@@ -200,6 +200,43 @@ async def test_open_tab_becomes_current_and_screenshot_returns_an_image():
         await ctx.__aexit__(None, None, None)
 
 
+async def test_eval_page_passes_max_chars_and_says_when_it_cut():
+    def eval_page(params):
+        value = '"' + "x" * 30000 + '"'
+        limit = params.get("max_chars") or 20000
+        return {"value": value[:limit], "total": len(value), "tab": TAB9, "effects": []}
+
+    ctx, hub, mcp_port, ext = await start({"eval_page": eval_page})
+    try:
+        async with mcp_client(mcp_port) as client:
+            text, is_error = await call(client, "eval_page", tab=9, code="'x'.repeat(30000)")
+            assert not is_error, text
+            assert ext.last("eval_page")["params"]["max_chars"] == 20000
+            assert "(Showing 20000 of 30002 characters; pass a larger max_chars for more.)" in text
+
+            text, _ = await call(client, "eval_page", tab=9, code="'x'.repeat(30000)", max_chars=50000)
+            assert ext.last("eval_page")["params"]["max_chars"] == 50000
+            assert "Showing" not in text
+    finally:
+        await ext.close()
+        await ctx.__aexit__(None, None, None)
+
+
+async def test_eval_page_counts_emoji_as_javascript_does():
+    value = '"Firefox \U0001F98A"'
+    ctx, hub, mcp_port, ext = await start({
+        "eval_page": lambda p: {"value": value, "total": len(value) + 1, "tab": TAB9, "effects": []},
+    })
+    try:
+        async with mcp_client(mcp_port) as client:
+            text, is_error = await call(client, "eval_page", tab=9, code="'Firefox \U0001F98A'")
+            assert not is_error, text
+            assert "Showing" not in text, "an emoji is two UTF-16 units in the add-on's total, not a cut"
+    finally:
+        await ext.close()
+        await ctx.__aexit__(None, None, None)
+
+
 async def test_list_containers():
     containers = [{"name": "Work", "color": "blue", "icon": "briefcase", "tabs": 2},
                   {"name": "Shopping", "color": "pink", "icon": "cart", "tabs": 0}]

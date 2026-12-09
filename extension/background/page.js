@@ -605,8 +605,9 @@ async function evalPageCommand(p) {
   }
   let value = result.value;
   const total = value.length;
-  if (total > 20000) {
-    value = value.slice(0, 20000);
+  const limit = p.max_chars || 20000;
+  if (total > limit) {
+    value = value.slice(0, limit);
   }
   return { value, total, tab: await tabInfo(p.tab), effects };
 }

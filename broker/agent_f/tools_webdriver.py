@@ -146,12 +146,17 @@ async def read_fallback(wd: webdriver.Session, context: str, full: dict) -> dict
     data = json.loads(await wd.evaluate(context, READ_TEXT))
     text = data.get("text") or ""
     limit = full.get("max_chars") or 20000
-    return {"title": data.get("title"), "text": text[:limit], "total": len(text), "source": "page"}
+    return {"title": data.get("title"), "text": text[:limit], "total": js_length(text), "source": "page"}
+
+
+def js_length(text: str) -> int:
+    """Length as JavaScript counts it (UTF-16 code units), the unit the add-on reports totals in."""
+    return len(text.encode("utf-16-le")) // 2
 
 
 async def eval_fallback(wd: webdriver.Session, context: str, full: dict) -> dict:
     value = await webdriver.run_code(wd, context, full.get("code") or "", timeout=full.get("timeout") or 10)
-    return {"value": value[:20000], "total": len(value)}
+    return {"value": value[:full.get("max_chars") or 20000], "total": js_length(value)}
 
 
 async def screenshot_fallback(wd: webdriver.Session, context: str, full: dict) -> dict:
