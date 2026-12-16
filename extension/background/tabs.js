@@ -128,6 +128,7 @@ async function addToGroup(tabId, windowId, title) {
     return browser.tabs.group({ tabIds: [tabId], groupId: existing[0].id });
   }
   const groupId = await browser.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
+  agentGroups.add(groupId);
   await browser.tabGroups.update(groupId, { title, color: AGENT_GROUP_COLOR });
   return groupId;
 }
@@ -299,9 +300,59 @@ async function closeTabsCommand(p) {
     }
   }
   if (closed.length) {
+    await ungroupEmptiedAgentGroups(new Set(closed.map(t => t.id)));
     await browser.tabs.remove(closed.map(t => t.id));
+    if (p.forget) {
+      await forgetClosedTabs(closed);
+    }
   }
   return { closed, missing };
+}
+
+// Firefox saves a group to History when its last tab closes. For Agent F's own groups, ungroup those tabs
+// first, so the empty group is deleted instead.
+async function ungroupEmptiedAgentGroups(closing) {
+  const emptied = [];
+  for (const groupId of agentGroups) {
+    try {
+      const members = await browser.tabs.query({ groupId });
+      if (members.length && members.every(t => closing.has(t.id))) {
+        emptied.push(...members.map(t => t.id));
+      }
+    } catch (e) {
+      agentGroups.delete(groupId);
+    }
+  }
+  if (emptied.length) {
+    try {
+      await browser.tabs.ungroup(emptied);
+    } catch (e) {}
+  }
+}
+
+// Removes just-closed tabs from Recently Closed Tabs, matching each to the newest entry with its URL and window.
+// Firefox records a closed tab a moment after tabs.remove resolves, so this waits up to 2 s for the entries.
+async function forgetClosedTabs(closed) {
+  let pending = [...closed];
+  for (let i = 0; i < 20 && pending.length; i++) {
+    const recent = (await browser.sessions.getRecentlyClosed({ maxResults: 25 })).filter(s => s.tab);
+    const left = [];
+    for (const t of pending) {
+      const j = recent.findIndex(s => s.tab.url === t.url && s.tab.windowId === t.windowId);
+      if (j === -1) {
+        left.push(t);
+        continue;
+      }
+      try {
+        await browser.sessions.forgetClosedTab(t.windowId, recent[j].tab.sessionId);
+      } catch (e) {}
+      recent.splice(j, 1);
+    }
+    pending = left;
+    if (pending.length) {
+      await sleep(100);
+    }
+  }
 }
 
 async function openWindowCommand(p) {

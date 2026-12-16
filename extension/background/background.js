@@ -387,6 +387,7 @@ function watchBrowser() {
       reportEvent("group_created", { window: g.windowId, data: { id: g.id, title: g.title } });
     });
     browser.tabGroups.onRemoved.addListener(g => {
+      agentGroups.delete(g.id);
       reportEvent("group_removed", { window: g.windowId, data: { id: g.id, title: g.title } });
     });
   }

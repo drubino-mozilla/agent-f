@@ -219,7 +219,7 @@ Common arguments:
 | `list_tabs` | `browser`, `window`, `query` (title or URL substring) | Grouped by window. Shows the focused window, each window's active tab, tab group, container, pinned, discarded, private (only if allowed), and this session's current tab |
 | `list_containers` | `browser` | Each container's name, colour, icon and number of open tabs. The names are what `open_tab` takes |
 | `open_tab` | `url`, `browser`, `window` (default: last-focused, skipping Taskbar Tabs windows), `group` (default "Agent F"; null for none), `container` (name), `background` (default true) | Becomes the current tab. Sets `autoDiscardable` to false. If every window is a Taskbar Tabs window, or there are none, it opens a new window, minimized when `background` is true, because Firefox brings every new window to the front |
-| `close_tab` | `tab` or `tabs` | Any tab. The server instructions ask the agent to check with you before closing tabs it didn't open |
+| `close_tab` | `tab` or `tabs`, `forget` (default false) | Any tab. The server instructions ask the agent to check with you before closing tabs it didn't open. Firefox saves a tab group to History > Recently closed tab groups when its last tab closes, so when the closed tabs empty a group Agent F created, it ungroups them first and the group is deleted instead. `forget` also removes the tabs from Recently Closed Tabs, for polling tabs like Clippy's that would otherwise push out the user's own |
 | `open_window` | `url`, `browser`, `private` | Takes focus; Firefox offers no way to avoid that |
 | `close_window` | `window` | |
 | `focus_tab` | `tab` | Selects the tab and raises its window. The only tool that deliberately takes focus, used only when you ask to see something |

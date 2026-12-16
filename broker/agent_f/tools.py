@@ -176,13 +176,14 @@ def register(mcp: FastMCP, kit: Toolkit, audit: Audit | None = None) -> None:
             "url": url, "window": window, "group": group, "container": container, "background": background})
 
     @tool()
-    async def close_tab(ctx: Context, tab: int | None = None, tabs: list[int] | None = None,
+    async def close_tab(ctx: Context, tab: int | None = None, tabs: list[int] | None = None, forget: bool = False,
                         browser: str | None = None, since: str | None = None) -> str:
         """Close one or more tabs. Ask the user before closing tabs you didn't open.
 
         Args:
             tab: Tab id to close.
             tabs: Several tab ids to close.
+            forget: Also remove them from Recently Closed Tabs, for tabs the user will never want back.
             browser: Browser label. Needed only when several browsers are connected.
             since: The since token from the end of your previous Agent F result.
         """
@@ -197,7 +198,7 @@ def register(mcp: FastMCP, kit: Toolkit, audit: Audit | None = None) -> None:
                 lines.append(f"Tab {missing} was already gone.")
             return "\n".join(lines) or "Nothing to close.", None
         return await kit.run_browser(ctx, since, browser=browser, command="close_tabs", render=render,
-                                     params={"tab": tab, "tabs": tabs or []})
+                                     params={"tab": tab, "tabs": tabs or [], "forget": forget})
 
     @tool()
     async def open_window(ctx: Context, url: str | None = None, private: bool = False, browser: str | None = None,

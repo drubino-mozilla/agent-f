@@ -25,6 +25,9 @@ function touchTab(tabId) {
   agentTabs.set(tabId, Date.now());
 }
 
+// Tab groups Agent F created. Closing their last tab deletes them instead of saving them to History.
+const agentGroups = new Set();
+
 function isAgentTab(tabId) {
   const t = agentTabs.get(tabId);
   return t !== undefined && Date.now() - t < AGENT_TAB_TTL;

@@ -200,6 +200,23 @@ async def test_open_tab_becomes_current_and_screenshot_returns_an_image():
         await ctx.__aexit__(None, None, None)
 
 
+async def test_close_tab_passes_forget():
+    def close_tabs(params):
+        return {"closed": [{"id": 9, "title": "Example", "url": "https://example.com/"}], "missing": []}
+
+    ctx, hub, mcp_port, ext = await start({"close_tabs": close_tabs})
+    try:
+        async with mcp_client(mcp_port) as client:
+            text, is_error = await call(client, "close_tab", tab=9)
+            assert not is_error, text
+            assert ext.last("close_tabs")["params"]["forget"] is False
+            await call(client, "close_tab", tab=9, forget=True)
+            assert ext.last("close_tabs")["params"]["forget"] is True
+    finally:
+        await ext.close()
+        await ctx.__aexit__(None, None, None)
+
+
 async def test_eval_page_passes_max_chars_and_says_when_it_cut():
     def eval_page(params):
         value = '"' + "x" * 30000 + '"'
