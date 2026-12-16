@@ -205,7 +205,8 @@ def register(tool, kit: Toolkit) -> None:
         For what pages and extensions can't reach: the toolbar, menus and panels, about: pages, Services.* and
         the browser's internals. `window`, `document` and `gBrowser` are the window the user used last. Pass an
         expression, or statements (the last expression's value is returned); promises are awaited. Needs
-        Firefox's remote control on, and Firefox started with MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1. Ask the user
+        Firefox's remote control on, Firefox started with MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1, and
+        remote.experimental.dynamicstart.containerisolation.enabled set to false. Ask the user
         before changing anything they would notice.
 
         Args:

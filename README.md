@@ -28,7 +28,7 @@ With Firefox's remote control turned on, Agent F can do more through Firefox's o
 - read and act in pages extensions are kept out of, such as addons.mozilla.org and `about:` pages;
 - run code in Firefox's own window and read or change preferences.
 
-Remote control is in Firefox Nightly: set `remote.experimental.dynamicstart.enabled` to true in `about:config`, then use the remote-control button in the toolbar to turn it on, once per Firefox session. Running code in Firefox's own window also needs Firefox started with the environment variable `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`. Firefox allows one WebDriver client at a time, so these features wait while another one, such as firefox-devtools-mcp, is connected. See [SPEC.md](SPEC.md) section 16.1.
+Remote control is in Firefox Nightly: set `remote.experimental.dynamicstart.enabled` to true in `about:config`, then use the remote-control button in the toolbar to turn it on, once per Firefox session. Running code in Firefox's own window also needs Firefox started with the environment variable `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`. Since December 2026, Nightly also confines remote-control sessions to a container of their own, out of reach of your tabs and Firefox itself; set `remote.experimental.dynamicstart.containerisolation.enabled` to false in `about:config` for these features to work. Firefox allows one WebDriver client at a time, so these features wait while another one, such as firefox-devtools-mcp, is connected. See [SPEC.md](SPEC.md) section 16.1.
 
 ## Install
 

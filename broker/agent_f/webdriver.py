@@ -21,6 +21,13 @@ REMOTE_CONTROL_HELP = (
     "This needs Firefox's remote control, which is off. In Firefox Nightly, set "
     "remote.experimental.dynamicstart.enabled to true in about:config, then click the remote-control "
     "button in the toolbar and choose Turn on. It stays on until Firefox quits.")
+# Firefox gives remote-control sessions a container (the moz:userContext capability) and, when the pref is on,
+# confines them to it, so they see neither the user's tabs nor Firefox's windows. Nightly turned the pref on by
+# default on 2026-12-02 (bug 2096809).
+CONTAINER_ISOLATION_HELP = (
+    "Firefox confines remote-control sessions to a container of their own, where Agent F can't reach your tabs or "
+    "Firefox itself. To allow it, set remote.experimental.dynamicstart.containerisolation.enabled to false in "
+    "about:config. It takes effect on the next call.")
 UNREACHABLE_HINT = (" With Firefox's remote control on, Agent F can still work here through WebDriver: read_page, "
                     "screenshot and eval_page work as usual, and click, hover, type and press_key work with a CSS "
                     "selector and trusted=true.")
@@ -179,7 +186,19 @@ class Session:
                 raise WebDriverError("webdriver_denied", "The user declined Firefox's remote-control connection prompt.") from err
             raise
         session.capabilities = result.get("capabilities") or {}
+        if session.capabilities.get("moz:userContext") and await session._confined():
+            await session.end()
+            raise WebDriverError("container_isolation", CONTAINER_ISOLATION_HELP)
         return session
+
+    async def _confined(self) -> bool:
+        """Whether Firefox restricts this session to its container: the pref decides, and only a confined session
+        refuses a chrome-scoped tree with this message."""
+        try:
+            await self.command("browsingContext.getTree", {"maxDepth": 0, "moz:scope": "chrome"})
+        except WebDriverError as err:
+            return "restricted to a single user context" in err.message
+        return False
 
     async def __aenter__(self) -> "Session":
         return self
@@ -273,7 +292,7 @@ async def open_session(identity: dict | None = None) -> tuple[Session, str | Non
             if context:
                 return session, context
         await session.end()
-    for code in ("webdriver_busy", "webdriver_denied", "remote_control_off"):
+    for code in ("container_isolation", "webdriver_busy", "webdriver_denied", "remote_control_off"):
         for err in failures:
             if err.code == code:
                 raise err

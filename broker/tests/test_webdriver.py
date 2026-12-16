@@ -19,10 +19,13 @@ TAB4 = {"id": 4, "windowId": 1, "title": "Slack", "url": "https://app.slack.com/
 class FakeRemoteAgent:
     """Speaks enough WebDriver BiDi, over a real WebSocket, to stand in for Firefox's remote agent."""
 
-    def __init__(self, contexts: list[dict], time_origins: dict[str, float], busy: bool = False):
+    def __init__(self, contexts: list[dict], time_origins: dict[str, float], busy: bool = False,
+                 container: bool = False, isolated: bool = False):
         self.contexts = contexts
         self.time_origins = time_origins
         self.busy = busy
+        self.container = container or isolated
+        self.isolated = isolated
         self.commands: list[dict] = []
         self.server = None
         self.port = 0
@@ -73,7 +76,13 @@ class FakeRemoteAgent:
         if method == "session.new":
             if self.busy:
                 return {"type": "error", "error": "session not created", "message": "Maximum number of active sessions"}
-            return {"type": "success", "result": {"sessionId": "s1", "capabilities": {"moz:processID": 1}}}
+            capabilities = {"moz:processID": 1}
+            if self.container:
+                capabilities["moz:userContext"] = "remote-control-1"
+            return {"type": "success", "result": {"sessionId": "s1", "capabilities": capabilities}}
+        if method == "browsingContext.getTree" and self.isolated:
+            return {"type": "error", "error": "unsupported operation", "message":
+                    "browsingContext.getTree is not supported in a session restricted to a single user context"}
         if method == "browsingContext.getTree":
             return {"type": "success", "result": {"contexts": self.contexts}}
         if method == "script.evaluate":
@@ -161,6 +170,30 @@ async def test_trusted_input_explains_a_busy_webdriver_and_releases_the_page(mon
             await ext.close()
             await agent.stop()
     assert ended == {**ended, "token": "t2", "abort": True}
+
+
+async def test_a_session_confined_to_a_container_names_the_pref(monkeypatch, tmp_path):
+    agent = FakeRemoteAgent(contexts=[], time_origins={}, isolated=True)
+    await with_agent(monkeypatch, tmp_path, agent)
+    try:
+        with pytest.raises(webdriver.WebDriverError) as caught:
+            await webdriver.open_session(None)
+    finally:
+        await agent.stop()
+    assert caught.value.code == "container_isolation"
+    assert "remote.experimental.dynamicstart.containerisolation.enabled" in caught.value.message
+    assert agent.methods() == ["session.new", "browsingContext.getTree", "session.end"]
+
+
+async def test_a_session_with_a_container_but_no_confinement_works(monkeypatch, tmp_path):
+    agent = FakeRemoteAgent(contexts=[], time_origins={}, container=True)
+    await with_agent(monkeypatch, tmp_path, agent)
+    try:
+        wd, _ = await webdriver.open_session(None)
+        await wd.end()
+    finally:
+        await agent.stop()
+    assert agent.methods() == ["session.new", "browsingContext.getTree", "session.end"]
 
 
 async def test_unknown_arguments_and_missing_options_are_refused():
